@@ -1,0 +1,14 @@
+# C derleme ciktilari
+bin/
+build/
+*.o
+*.out
+
+# Log ve gecici raporlar
+*.log
+reports/
+*.tmp
+
+# Editor dosyalari
+.vscode/
+*.swp
