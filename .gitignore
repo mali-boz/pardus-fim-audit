@@ -12,3 +12,6 @@ reports/
 # Editor dosyalari
 .vscode/
 *.swp
+
+# Ajan kurallari
+AGENTS.md
