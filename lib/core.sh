@@ -68,9 +68,7 @@ load_config() {
     REPORT_DIR="${PARDUS_FIM_REPORT_DIR:-${REPORT_DIR:-${PROJECT_ROOT}/reports}}"
     LOG_FILE="${PARDUS_FIM_LOG_FILE:-${LOG_FILE:-${REPORT_DIR}/audit.log}}"
     ERR_LOG_FILE="${PARDUS_FIM_ERR_LOG_FILE:-${ERR_LOG_FILE:-${REPORT_DIR}/error.log}}"
-    # shellcheck disable=SC2034
     CRON_SCHEDULE="${PARDUS_FIM_CRON_SCHEDULE:-${CRON_SCHEDULE:-0 3 * * *}}"
-    # shellcheck disable=SC2034
     CRON_TAG="${PARDUS_FIM_CRON_TAG:-${CRON_TAG:-# PARDUS-FIM-AUDIT}}"
 
     # Dizi ayarlari icin istege bagli boslukla ayrilmis ortam degiskeni destegi
@@ -504,4 +502,199 @@ generate_report() {
     log_info "Denetim raporu olusturuldu: ${report_file}"
     printf '%s\n' "$report_file"
     return 0
+}
+
+# 8. Zamanlanmis Gorev (Cron) Yonetimi
+_validate_cron_schedule() {
+    local schedule="$1"
+
+    if [[ -z "$schedule" ]] || [[ "$schedule" == *$'\n'* ]] || [[ "$schedule" == *$'\r'* ]]; then
+        return 1
+    fi
+
+    local -a fields=()
+    read -r -a fields <<< "$schedule"
+    if [[ "${#fields[@]}" -ne 5 ]]; then
+        return 1
+    fi
+
+    local idx
+    local field
+    for idx in 0 1 2 3 4; do
+        field="${fields[idx]}"
+        if [[ "$idx" -le 2 ]]; then
+            if [[ ! "$field" =~ ^[0-9*,/-]+$ ]]; then
+                return 1
+            fi
+        else
+            if [[ ! "$field" =~ ^[0-9A-Za-z*,/-]+$ ]]; then
+                return 1
+            fi
+        fi
+        if [[ "$field" =~ ^[-/,]|[-/,]$|//|,,|-- ]]; then
+            return 1
+        fi
+    done
+
+    return 0
+}
+
+_read_current_crontab() {
+    local content=""
+    local err_out=""
+    local rc=0
+
+    if content="$(LC_ALL=C crontab -l 2>/dev/null)"; then
+        if [[ -n "$content" ]]; then
+            printf '%s\n' "$content"
+        fi
+        return 0
+    else
+        rc=$?
+        err_out="$(LC_ALL=C crontab -l 2>&1 || true)"
+        if [[ "$rc" -eq 1 ]] && printf '%s\n' "$err_out" | grep -qi 'no crontab for'; then
+            return 0
+        fi
+        log_error "Mevcut crontab okunamadi (cikis=${rc}): ${err_out}"
+        return 1
+    fi
+}
+
+_resolve_project_root_abs() {
+    local base="${PROJECT_ROOT:-}"
+    if [[ -z "$base" ]]; then
+        local lib_dir
+        lib_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return 1
+        base="$(cd -- "${lib_dir}/.." && pwd)" || return 1
+    else
+        base="$(cd -- "$base" && pwd)" || return 1
+    fi
+    printf '%s\n' "$base"
+}
+
+cron_install() {
+    local schedule="${1:-${CRON_SCHEDULE:-0 3 * * *}}"
+    local tag="${CRON_TAG:-# PARDUS-FIM-AUDIT}"
+
+    if ! command -v crontab >/dev/null 2>&1; then
+        log_error "Cron yonetimi icin 'crontab' bulunamadi. Kurulum: sudo apt install cron"
+        return 1
+    fi
+
+    if ! _validate_cron_schedule "$schedule"; then
+        log_error "Gecersiz cron zamanlama formati: '${schedule}' (5 alanli format beklenir, or. '0 3 * * *')"
+        return 2
+    fi
+
+    local proj_root
+    if ! proj_root="$(_resolve_project_root_abs)"; then
+        log_error "Proje kok dizininin mutlak yolu cozulemedi."
+        return 1
+    fi
+
+    local main_script="${proj_root}/pardus-fim-audit.sh"
+    if [[ ! -x "$main_script" ]]; then
+        log_info "UYARI: Ana betik henuz mevcut veya calistirilabilir degil: '${main_script}'"
+    fi
+
+    local err_log_abs="${ERR_LOG_FILE:-${proj_root}/reports/error.log}"
+    if [[ "$err_log_abs" != /* ]]; then
+        err_log_abs="${proj_root}/${err_log_abs#./}"
+    fi
+
+    local current_cron=""
+    if ! current_cron="$(_read_current_crontab)"; then
+        return 1
+    fi
+
+    local cleaned_cron=""
+    if [[ -n "$current_cron" ]]; then
+        cleaned_cron="$(printf '%s\n' "$current_cron" | grep -Fv -- "$tag" || true)"
+    fi
+
+    local cron_entry="${schedule} \"${main_script}\" --cli --report >/dev/null 2>> \"${err_log_abs}\" ${tag}"
+    local new_cron=""
+    if [[ -n "$cleaned_cron" ]]; then
+        new_cron="${cleaned_cron}"$'\n'"${cron_entry}"
+    else
+        new_cron="${cron_entry}"
+    fi
+
+    local err_target="${ERR_LOG_FILE:-/dev/null}"
+    if ! printf '%s\n' "$new_cron" | crontab - 2>> "$err_target"; then
+        log_error "Crontab guncellenemedi."
+        return 1
+    fi
+
+    log_info "Cron gorevi eklendi/guncellendi: ${cron_entry}"
+    printf 'Cron gorevi etkinlestirildi: %s\n' "$cron_entry"
+    return 0
+}
+
+cron_remove() {
+    local tag="${CRON_TAG:-# PARDUS-FIM-AUDIT}"
+
+    if ! command -v crontab >/dev/null 2>&1; then
+        log_error "Cron yonetimi icin 'crontab' bulunamadi. Kurulum: sudo apt install cron"
+        return 1
+    fi
+
+    local current_cron=""
+    if ! current_cron="$(_read_current_crontab)"; then
+        return 1
+    fi
+
+    if [[ -z "$current_cron" ]] || ! printf '%s\n' "$current_cron" | grep -Fq -- "$tag"; then
+        log_info "Kaldirilacak cron gorevi bulunamadi (${tag})."
+        printf 'Bilgi: Kaldirilacak aktif Pardus FIM cron gorevi bulunamadi.\n'
+        return 0
+    fi
+
+    local filtered_cron=""
+    filtered_cron="$(printf '%s\n' "$current_cron" | grep -Fv -- "$tag" || true)"
+
+    local err_target="${ERR_LOG_FILE:-/dev/null}"
+    if [[ -n "$filtered_cron" ]]; then
+        if ! printf '%s\n' "$filtered_cron" | crontab - 2>> "$err_target"; then
+            log_error "Crontab guncellenemedi (gorev kaldirilamadi)."
+            return 1
+        fi
+    else
+        if ! crontab -r 2>> "$err_target"; then
+            log_error "Bos crontab kaldirilamadi."
+            return 1
+        fi
+    fi
+
+    log_info "Cron gorevi kaldirildi (${tag})."
+    printf 'Pardus FIM cron gorevi kaldirildi.\n'
+    return 0
+}
+
+cron_status() {
+    local tag="${CRON_TAG:-# PARDUS-FIM-AUDIT}"
+
+    if ! command -v crontab >/dev/null 2>&1; then
+        log_error "Cron yonetimi icin 'crontab' bulunamadi. Kurulum: sudo apt install cron"
+        return 2
+    fi
+
+    local current_cron=""
+    if ! current_cron="$(_read_current_crontab)"; then
+        return 2
+    fi
+
+    local matched=""
+    if [[ -n "$current_cron" ]]; then
+        matched="$(printf '%s\n' "$current_cron" | grep -F -- "$tag" || true)"
+    fi
+
+    if [[ -n "$matched" ]]; then
+        printf '%s\n' "$matched"
+        log_info "Cron durumu aktif: ${matched}"
+        return 0
+    fi
+
+    log_info "Cron durumu pasif (${tag} bulunamadi)."
+    return 1
 }
