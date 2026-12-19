@@ -388,7 +388,108 @@ Icerigi goruntulemek icin Tamam'a basin."
 }
 
 _gui_menu_cron() {
-    _gui_info "Cron Gorevi Yonetimi" "Cron gorevi yonetim alt menusu Adim 9b'de eklenecektir."
+    while true; do
+        local sub_choice=""
+        if sub_choice="$(_gui_menu "Cron Gorevi Yonetimi (${GUI_TOOL})" \
+            "Zamanlanmis denetim gorevi icin bir islem secin:" \
+            "1" "Aktif Cron Gorevi Durumunu Goruntule" \
+            "2" "Cron Gorevi Ekle / Zamanlamayi Guncelle" \
+            "3" "Cron Gorevini Kaldir" \
+            "4" "Ana Menuye Don")"; then
+            :
+        else
+            break
+        fi
+
+        if [[ -z "$sub_choice" ]]; then
+            continue
+        fi
+
+        case "$sub_choice" in
+            1)
+                local status_out=""
+                local status_rc=0
+                if status_out="$(cron_status 2>&1)"; then
+                    status_rc=0
+                else
+                    status_rc=$?
+                fi
+
+                if [[ "$status_rc" -eq 0 ]]; then
+                    _gui_info "Cron Durumu: AKTIF" "Tanimli Pardus FIM cron gorevi:
+
+${status_out}"
+                elif [[ "$status_rc" -eq 1 ]]; then
+                    _gui_info "Cron Durumu: PASIF" "Aktif bir Pardus FIM cron gorevi bulunamadi."
+                else
+                    _gui_error "Cron Durumu: HATA" "Cron durumu sorgulanamadi (cikis=${status_rc}):
+
+${status_out}"
+                fi
+                ;;
+            2)
+                local default_sched="${CRON_SCHEDULE:-0 3 * * *}"
+                local new_sched=""
+                if new_sched="$(_gui_entry "Cron Zamanlamasi" \
+                    "5 alanli cron zamanlama ifadesini girin (dk saat gun ay haftanin_gunu):
+Ornek: 0 3 * * * (her gun saat 03:00)" \
+                    "$default_sched")"; then
+                    :
+                else
+                    continue
+                fi
+
+                if [[ -z "${new_sched//[[:space:]]/}" ]]; then
+                    continue
+                fi
+
+                local inst_out=""
+                local inst_rc=0
+                if inst_out="$(cron_install "$new_sched" 2>&1)"; then
+                    inst_rc=0
+                else
+                    inst_rc=$?
+                fi
+
+                if [[ "$inst_rc" -eq 0 ]]; then
+                    _gui_info "Cron Eklendi" "${inst_out}"
+                else
+                    _gui_error "Cron Hatasi" "Cron gorevi eklenemedi (cikis=${inst_rc}):
+
+${inst_out}"
+                fi
+                ;;
+            3)
+                if ! _gui_confirm "Cron Kaldirma Onayi" \
+                    "Aktif Pardus FIM cron gorevi crontab'tan kaldirilsin mi?
+
+(Diger kullanici cron gorevlerine dokunulmaz.)"; then
+                    continue
+                fi
+
+                local rem_out=""
+                local rem_rc=0
+                if rem_out="$(cron_remove 2>&1)"; then
+                    rem_rc=0
+                else
+                    rem_rc=$?
+                fi
+
+                if [[ "$rem_rc" -eq 0 ]]; then
+                    _gui_info "Cron Kaldirildi" "${rem_out}"
+                else
+                    _gui_error "Cron Hatasi" "Cron gorevi kaldirilamadi (cikis=${rem_rc}):
+
+${rem_out}"
+                fi
+                ;;
+            4)
+                break
+                ;;
+            *)
+                ;;
+        esac
+    done
 }
 
 run_gui() {
