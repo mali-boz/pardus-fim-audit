@@ -183,6 +183,8 @@ check_privileges() {
 }
 
 # 5. Paket Butunlugu (FIM) Taramasi
+# Opsiyonel --all parametresi ui/*.sh modulleri tarafindan iletilir
+# shellcheck disable=SC2120
 run_fim_scan() {
     local mode_flag="${1:-}"
 
@@ -421,6 +423,8 @@ generate_report() {
 
     local fim_output=""
     local fim_rc=0
+    # Rapor yalnizca bulgulari icerdigi icin --all olmadan cagirilir
+    # shellcheck disable=SC2119
     if fim_output="$(run_fim_scan)"; then
         fim_rc=0
     else
