@@ -2,6 +2,12 @@
 
 Pardus (Debian tabanlı) sistemlerde `dpkg` paket bütünlüğünü saf C tabanlı tarayıcı ile denetleyen, klasik `.list` ve DEB822 `.sources` biçimlerinde APT depo hijyenini kontrol eden; **CLI**, **TUI (`whiptail`)** ve **GUI (`yad`/`zenity`)** kiplerini tek çekirdek üzerinden sunan sistem denetim aracı.
 
+## Tanıtım Videosu
+
+Kurulum, derleme ve CLI / TUI / GUI kiplerinin Pardus 25 üzerindeki çalışmasını gösteren tanıtım videosu:
+
+- **YouTube:** https://youtu.be/j_MuRrTzJi4
+
 ---
 
 ## 1. Mimari ve Klasör Yapısı
