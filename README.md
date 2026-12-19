@@ -78,18 +78,18 @@ PARDUS_FIM_REPORT_DIR=/tmp/fim-out PARDUS_FIM_CRON_SCHEDULE="30 2 * * *" \
 | `4` | İhlal yok fakat okunamayan (`UNREADABLE`) dosya var (genellikle eksik `root` yetkisi) |
 
 ### Teknik Kriterler Eşleştirme Tablosu
-| # | Kriter | Dosya(lar) | Uygulama |
+| # | Kriter | Dosya ve Satır Numaraları | Uygulama |
 | :-: | :--- | :--- | :--- |
-| 1 | 3 kip (`--cli`, `--tui`, `--gui`) + ortak çekirdek | `pardus-fim-audit.sh`, `ui/*.sh`, `lib/core.sh` | Tüm kipler yalnızca `lib/core.sh` fonksiyonlarını çağırır |
-| 2 | Cron yönetimi (ekle / kaldır / durum) | `lib/core.sh` | `cron_install`, `cron_remove`, `cron_status` (`# PARDUS-FIM-AUDIT`) |
-| 3 | Tarih damgalı loglama (`>>`, `2>>`) | `lib/core.sh` | `log_info` (`>> "$LOG_FILE"`) ve `log_error` (`2>> "$ERR_LOG_FILE"`) |
-| 4 | Modüler Bash fonksiyonları | `lib/core.sh`, `ui/*.sh` | 10+ tek sorumluluklu fonksiyon |
-| 5 | `if`, `case` ve döngüler (`for`, `while`) | `pardus-fim-audit.sh`, `lib/core.sh`, `ui/*.sh` | Argüman ayrıştırma, çıkış kodu denetimi, dizin/menü döngüleri |
-| 6 | Bash dizileri | `config/settings.conf`, `lib/core.sh` | `CRITICAL_DIRS`, `OFFICIAL_REPOS`, `scanner_args`, `_TUI_TMP_FILES` |
-| 7 | 3+ komutlu pipe zinciri | `lib/core.sh` | `awk -F'\|' '{print $1}' \| sort \| uniq -c \| awk ...` ve APT ayıklama hattı |
-| 8 | `grep`/`sed`/`awk` regex | `lib/core.sh` | `.list` (`grep -E`/`sed -E`) ve DEB822 `.sources` (`awk`) URL/host ayrıştırma |
-| 9 | Ayar dosyası ve ortam değişkeni | `config/settings.conf`, `lib/core.sh` | `settings.conf` + `PARDUS_FIM_*` override desteği |
-| 10 | Hata, bağımlılık ve yetki kontrolü | `lib/core.sh`, `pardus-fim-audit.sh` | Çıkış kodu kontrolü, `command -v`/`-x`, `EUID` uyarısı, girdi doğrulama |
+| 1 | Üç çalışma kipi (`--cli`, `--tui`, `--gui`) | `pardus-fim-audit.sh:88-96, 146-177`; `ui/cli.sh:24-195`; `ui/tui.sh:261-302`; `ui/gui.sh:495-555` | Kip seçimi ve yönlendirme; tüm kipler yalnızca `lib/core.sh` fonksiyonlarını çağırır |
+| 2 | Cron ile zamanlama | `lib/core.sh:579-636` (`cron_install`), `638-676` (`cron_remove`), `678-704` (`cron_status`); `ui/cli.sh:155-189`; `ui/tui.sh:165-259`; `ui/gui.sh:390-493` | `# PARDUS-FIM-AUDIT` etiketiyle idempotent `crontab` ekleme, kaldırma ve durum sorgulama |
+| 3 | Günlük (log) tutma (`>>`, `2>>`) | `lib/core.sh:10-18` (`>> "$LOG_FILE"`, satır `16`), `20-29` (`2>> "$ERR_LOG_FILE"`, satır `26`) | ISO-8601 tarih damgalı işlem ve hata logları (`log_info`, `log_error`) |
+| 4 | Fonksiyonlar (en az 3) | `lib/core.sh:10, 20, 32, 100, 170, 188, 333, 411, 579, 638, 678`; `ui/cli.sh:8, 24`; `ui/tui.sh:11-302`; `ui/gui.sh:12-555` | Tek sorumluluklu, modüler Bash fonksiyonları |
+| 5 | Koşul ve döngüler (`if`, `case`, `for`/`while`) | `pardus-fim-audit.sh:82-118`; `lib/core.sh:123-160, 198-241, 371-395`; `ui/cli.sh:36-106`; `ui/tui.sh:270-298`; `ui/gui.sh:520-551` | Argüman ayrıştırma, çıkış kodu denetimi, dizin/dosya ve menü döngüleri |
+| 6 | Bash dizisi | `config/settings.conf:8-13, 16-19`; `lib/core.sh:105, 196, 341-342, 519`; `pardus-fim-audit.sh:80`; `ui/tui.sh:9`; `ui/gui.sh:10` | `CRITICAL_DIRS`, `OFFICIAL_REPOS`, `base_cmds`, `scanner_args`, `ui_args`, `_TUI_TMP_FILES`, `_GUI_TMP_FILES` |
+| 7 | Pipe zinciri (en az 3 komut) | `lib/core.sh:246` (5 komut), `lib/core.sh:267-270` (4 komut) | `printf \| awk \| sort \| uniq -c \| awk` bulgu özeti ve `grep \| sed \| grep \| grep` APT ayıklama hattı |
+| 8 | Düzenli ifade (`grep`, `sed`, `awk`) | `lib/core.sh:267-270` (`.list`), `278-318` (DEB822 `.sources`), `386` (alan adı), `530-538` (cron formatı) | `grep -E`, `sed -E` ve `awk` ile aktif depo URL/host ayıklama ve cron doğrulama |
+| 9 | Ayarlar (dosya / ortam değişkeni) | `config/settings.conf:1-36`; `lib/core.sh:32-98` (`PARDUS_FIM_*` satır `64-80`); `pardus-fim-audit.sh:97-112, 126-134` | `settings.conf`, `--config <dosya>` ve `PARDUS_FIM_*` ortam değişkeni desteği |
+| 10 | Hata kontrolü | `lib/core.sh:100-167` (bağımlılık), `170-183` (yetki/`EUID`), `213-241, 428-450` (çıkış kodu); `pardus-fim-audit.sh:88-124`; `ui/cli.sh:25-117`; `ui/gui.sh:496-504` | Çıkış kodu kontrolü, eksik bağımlılık paket önerisi, `root` uyarısı ve hatalı girdi mesajları |
 
 ---
 
@@ -97,5 +97,5 @@ PARDUS_FIM_REPORT_DIR=/tmp/fim-out PARDUS_FIM_CRON_SCHEDULE="30 2 * * *" \
 
 ```bash
 make clean && make
-shellcheck pardus-fim-audit.sh config/settings.conf lib/core.sh ui/*.sh
+shellcheck -x pardus-fim-audit.sh config/settings.conf lib/core.sh ui/*.sh
 ```
